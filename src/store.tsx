@@ -3,7 +3,7 @@ import type { MealEntry, WeightEntry, Settings, Profile, DaySummary, PinnedMeal,
 import { storage, DEFAULT_SETTINGS, DEFAULT_PROFILE, type BackupPayload, type MealPhotos, type TableSync } from '@/lib/storage';
 import { addDays, setDayStartHour, toKey, todayKey } from '@/lib/dateUtils';
 import { unitToKg } from '@/lib/units';
-import { exerciseCreditByDay, setExerciseCredit } from '@/lib/goalPlan';
+import { exerciseCreditByDay, recordGoalChange, setExerciseCredit } from '@/lib/goalPlan';
 import { findDuplicatePin } from '@/lib/pinnedMeals';
 import { isDataUrl, photoStorageAvailable, photoToDataUrl, storeInlinePhotos } from '@/lib/photoStorage';
 import {
@@ -678,10 +678,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const updateSettings: StoreValue['updateSettings'] = (patch) => {
       if (!userId) return;
-      const next = { ...current.current.settings, ...patch };
+      const prev = current.current.settings;
+      // A new goal applies from today onwards; earlier days keep theirs.
+      const next = recordGoalChange(prev, patch, todayKey());
       current.current = { ...current.current, settings: next };
       setSettings(next);
-      if (patch.prefs) saveLocalPrefs(userId, patch.prefs);
+      if (next.prefs !== prev.prefs && next.prefs) saveLocalPrefs(userId, next.prefs);
       commit({ kind: 'setSettings', settings: next });
     };
 

@@ -1,4 +1,4 @@
-import type { GoalPhase, Settings } from '@/types';
+import type { GoalPhase, PastGoal, Settings } from '@/types';
 import { fromKey } from '@/lib/dateUtils';
 import { macroTargets } from '@/lib/macros';
 
@@ -28,9 +28,43 @@ export function phaseOn(settings: Settings, dateKey: string): GoalPhase | null {
   return current;
 }
 
+/**
+ * Settings after applying `patch`, with the old base goal kept for the days
+ * before `today`, so a new goal applies from today onwards. A patch that
+ * brings its own goal history (an undo restoring earlier settings) is
+ * applied as it is.
+ */
+export function recordGoalChange(prev: Settings, patch: Partial<Settings>, today: string): Settings {
+  const next = { ...prev, ...patch };
+  if (prev.calorieGoal === next.calorieGoal && prev.weeklyWeightTarget === next.weeklyWeightTarget) return next;
+  if ('prefs' in patch && patch.prefs?.goalHistory !== prev.prefs?.goalHistory) return next;
+  const history = next.prefs?.goalHistory ?? [];
+  // Changed again today: the days before today already have their goal.
+  if (history.some((h) => h.until >= today)) return next;
+  const past: PastGoal = { until: today, calorieGoal: prev.calorieGoal, weeklyWeightTarget: prev.weeklyWeightTarget };
+  return { ...next, prefs: { ...next.prefs, goalHistory: [...history, past] } };
+}
+
+/** Phases after changing the goal of the phase in effect today, from today onwards. */
+export function changePhaseGoalFrom(settings: Settings, phaseId: string, calorieGoal: number, today: string): GoalPhase[] {
+  const phases = settings.prefs?.phases ?? [];
+  const phase = phases.find((p) => p.id === phaseId);
+  if (!phase) return phases;
+  if (phase.start >= today) return phases.map((p) => (p.id === phaseId ? { ...p, calorieGoal } : p));
+  // Started earlier: it keeps its goal until yesterday, and the same phase
+  // carries on from today with the new one.
+  return [...phases, { ...phase, id: `${phaseId}_${today}`, start: today, calorieGoal }];
+}
+
+/** The base goal entry for a day outside any phase: an earlier goal, if it changed since. */
+function pastGoalOn(settings: Settings, dateKey: string): PastGoal | null {
+  for (const h of settings.prefs?.goalHistory ?? []) if (dateKey < h.until) return h;
+  return null;
+}
+
 /** The goal before any weekday adjustment. */
 export function baseGoalOn(settings: Settings, dateKey: string): number {
-  return phaseOn(settings, dateKey)?.calorieGoal ?? settings.calorieGoal;
+  return phaseOn(settings, dateKey)?.calorieGoal ?? pastGoalOn(settings, dateKey)?.calorieGoal ?? settings.calorieGoal;
 }
 
 export function weekdayOffset(settings: Settings, dateKey: string): number {
@@ -71,12 +105,12 @@ export function calorieGoalOn(settings: Settings, dateKey: string): number {
 }
 
 export function weeklyTargetOn(settings: Settings, dateKey: string): number {
-  return phaseOn(settings, dateKey)?.weeklyWeightTarget ?? settings.weeklyWeightTarget;
+  return phaseOn(settings, dateKey)?.weeklyWeightTarget ?? pastGoalOn(settings, dateKey)?.weeklyWeightTarget ?? settings.weeklyWeightTarget;
 }
 
 /** Whether the goal can differ from day to day (for charts' goal line). */
 export function goalVaries(settings: Settings): boolean {
-  return (settings.prefs?.phases?.length ?? 0) > 0 || (settings.prefs?.weekdayOffsets ?? []).some((o) => o);
+  return (settings.prefs?.phases?.length ?? 0) > 0 || (settings.prefs?.goalHistory?.length ?? 0) > 0 || (settings.prefs?.weekdayOffsets ?? []).some((o) => o);
 }
 
 /** A function form, for code that judges many days. */

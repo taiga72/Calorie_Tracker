@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { formatShortDate, logicalNow, todayKey } from '@/lib/dateUtils';
-import { baseGoalOn, calorieGoalOn, goalFor, phaseOn, sortedPhases, weeklyTargetOn, WEEKDAY_NAMES } from '@/lib/goalPlan';
+import { baseGoalOn, calorieGoalOn, changePhaseGoalFrom, goalFor, phaseOn, sortedPhases, weeklyTargetOn, WEEKDAY_NAMES } from '@/lib/goalPlan';
 import { useStore } from '@/store';
 import { useUndoToast } from '@/components/UndoToastProvider';
 import { adaptiveTarget, formatForecastDate, ADAPTIVE_WINDOW_DAYS } from '@/lib/forecast';
@@ -87,7 +87,8 @@ export function AdaptiveTargetCard() {
     const previous = { calorieGoal: settings.calorieGoal, calc: settings.calc, prefs: settings.prefs };
     const calc = settings.calc ? { ...settings.calc, tdee, dailyDeficit: suggestedGoal - tdee } : settings.calc;
     if (phase) {
-      const phases = (settings.prefs?.phases ?? []).map((p) => (p.id === phase.id ? { ...p, calorieGoal: suggestedGoal } : p));
+      // From today onwards: earlier days of the phase keep the goal they had.
+      const phases = changePhaseGoalFrom(settings, phase.id, suggestedGoal, today);
       updateSettings({ calc, prefs: { ...settings.prefs, phases } });
     } else {
       updateSettings({ calorieGoal: suggestedGoal, calc });

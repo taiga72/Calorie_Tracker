@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { toKey } from '@/lib/dateUtils';
+import { toKey, todayKey } from '@/lib/dateUtils';
 import type { MealEntry, WeightEntry, Settings, Profile, PinnedMeal, Workout } from '@/types';
 import type { BackupPayload } from '@/lib/storage';
 
@@ -252,6 +252,16 @@ describe('meals', () => {
     expect(result.current.meals).toEqual([]);
     // Queued writes go out one at a time, in order.
     await waitFor(() => expect(storage.deleteMeal).toHaveBeenCalledWith(TEST_USER_ID, id));
+  });
+});
+
+describe('settings', () => {
+  it('keeps the old calorie goal for earlier days when the goal changes', async () => {
+    const { result } = await renderStore();
+    const before = result.current.settings.calorieGoal;
+    act(() => { result.current.updateSettings({ calorieGoal: before - 400 }); });
+    const history = result.current.settings.prefs?.goalHistory ?? [];
+    expect(history).toEqual([expect.objectContaining({ until: todayKey(), calorieGoal: before })]);
   });
 });
 

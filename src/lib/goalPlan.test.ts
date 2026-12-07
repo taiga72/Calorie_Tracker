@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { calorieGoalOn, exerciseCreditByDay, goalVaries, phaseOn, plannedGoalOn, proteinTarget, setExerciseCredit, weeklyTargetOn } from '@/lib/goalPlan';
+import { calorieGoalOn, exerciseCreditByDay, goalVaries, phaseOn, plannedGoalOn, proteinTarget, changePhaseGoalFrom, recordGoalChange, setExerciseCredit, weeklyTargetOn } from '@/lib/goalPlan';
 import type { Settings } from '@/types';
 
 const base: Settings = { calorieGoal: 2000, goalWeight: 70, weeklyWeightTarget: -0.4, weightUnit: 'kg', geminiApiKey: '' };
@@ -68,5 +68,74 @@ describe('exercise credit', () => {
     expect(calorieGoalOn(s, '2026-10-10')).toBe(2201);
     expect(plannedGoalOn(s, '2026-10-10')).toBe(2000);
     expect(calorieGoalOn(s, '2026-10-12')).toBe(2000);
+  });
+});
+
+describe('changing the base goal', () => {
+  const today = '2026-12-07';
+
+  it('applies a new goal from today onwards, not to earlier days', () => {
+    const next = recordGoalChange(base, { ...base, calorieGoal: 1600, weeklyWeightTarget: -0.7 }, today);
+    expect(calorieGoalOn(next, '2026-12-06')).toBe(2000);
+    expect(weeklyTargetOn(next, '2026-12-06')).toBe(-0.4);
+    expect(calorieGoalOn(next, today)).toBe(1600);
+    expect(weeklyTargetOn(next, today)).toBe(-0.7);
+    expect(goalVaries(next)).toBe(true);
+  });
+
+  it('keeps the goal the day started with when it is changed again the same day', () => {
+    const once = recordGoalChange(base, { ...base, calorieGoal: 1900 }, today);
+    const twice = recordGoalChange(once, { ...once, calorieGoal: 1600 }, today);
+    expect(calorieGoalOn(twice, '2026-12-06')).toBe(2000);
+    expect(calorieGoalOn(twice, today)).toBe(1600);
+    expect(twice.prefs?.goalHistory).toHaveLength(1);
+  });
+
+  it('keeps each earlier goal for its own days', () => {
+    const first = recordGoalChange(base, { ...base, calorieGoal: 1800 }, '2026-11-20');
+    const second = recordGoalChange(first, { ...first, calorieGoal: 1600 }, today);
+    expect(calorieGoalOn(second, '2026-11-19')).toBe(2000);
+    expect(calorieGoalOn(second, '2026-11-20')).toBe(1800);
+    expect(calorieGoalOn(second, '2026-12-06')).toBe(1800);
+    expect(calorieGoalOn(second, today)).toBe(1600);
+  });
+
+  it('undoing a change (restoring the earlier settings) leaves no trace', () => {
+    const changed = recordGoalChange(base, { ...base, calorieGoal: 1600 }, today);
+    const undone = recordGoalChange(changed, { calorieGoal: base.calorieGoal, prefs: base.prefs }, today);
+    expect(calorieGoalOn(undone, '2026-12-06')).toBe(2000);
+    expect(calorieGoalOn(undone, today)).toBe(2000);
+    expect(undone.prefs?.goalHistory ?? []).toHaveLength(0);
+  });
+
+  it('records nothing when the goal is unchanged', () => {
+    const next = recordGoalChange(base, { ...base, goalWeight: 65 }, today);
+    expect(next.prefs?.goalHistory ?? []).toHaveLength(0);
+  });
+
+  it('still lets a goal phase decide the days it covers', () => {
+    const s = withPrefs({ phases: [{ id: 'a', name: 'Cut', start: '2026-12-01', calorieGoal: 1700, weeklyWeightTarget: -0.5 }] });
+    const next = recordGoalChange(s, { ...s, calorieGoal: 1600 }, today);
+    expect(calorieGoalOn(next, '2026-12-03')).toBe(1700);
+    expect(calorieGoalOn(next, '2026-11-30')).toBe(2000);
+  });
+});
+
+describe('changing a phase goal', () => {
+  const cut = { id: 'a', name: 'Cut', start: '2026-11-01', calorieGoal: 1800, weeklyWeightTarget: -0.5 };
+
+  it('keeps the old goal for the phase days before today', () => {
+    const s = withPrefs({ phases: [cut] });
+    const next = withPrefs({ phases: changePhaseGoalFrom(s, 'a', 1600, '2026-12-07') });
+    expect(calorieGoalOn(next, '2026-12-06')).toBe(1800);
+    expect(calorieGoalOn(next, '2026-12-07')).toBe(1600);
+    expect(phaseOn(next, '2026-12-07')?.name).toBe('Cut');
+    expect(weeklyTargetOn(next, '2026-12-07')).toBe(-0.5);
+  });
+
+  it('changes the phase in place when it starts today', () => {
+    const s = withPrefs({ phases: [{ ...cut, start: '2026-12-07' }] });
+    const phases = changePhaseGoalFrom(s, 'a', 1600, '2026-12-07');
+    expect(phases).toEqual([{ ...cut, start: '2026-12-07', calorieGoal: 1600 }]);
   });
 });
