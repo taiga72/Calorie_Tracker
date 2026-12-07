@@ -104,7 +104,16 @@ export interface Milestone {
   achievedAt?: string;
 }
 
+/** The base goal that applied to every day before `until` (and after the previous entry's). */
+export interface PastGoal {
+  until: string; // YYYY-MM-DD, exclusive
+  calorieGoal: number;
+  weeklyWeightTarget: number; // kg/week
+}
+
 export interface Prefs {
+  /** Earlier base goals, oldest first, so changing the goal only affects today onwards. */
+  goalHistory?: PastGoal[];
   homeCards?: CardLayout<HomeCardId>;
   /** The tiles beside the calorie ring on Home. */
   homeSummary?: { weight: boolean; macros: boolean };
